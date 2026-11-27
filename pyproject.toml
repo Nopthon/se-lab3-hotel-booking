@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hotel-booking-system"
+version = "1.0.0"
+description = "Chain hotel reservation, inventory, pricing, workflow, and audit system (SE Lab 3)."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [
+    { name = "邹宇灏" }
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pylint>=3.0",
+    "pytest>=8.0",
+    "build>=1.0",
+]
+
+[project.scripts]
+hotel-booking = "hotel_booking.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

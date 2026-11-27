@@ -1,0 +1,25 @@
+[MAIN]
+py-version = 3.11
+jobs = 0
+
+[MASTER]
+ignore-paths = ^tests/.*$
+
+[MESSAGES CONTROL]
+disable =
+    too-few-public-methods,
+    duplicate-code
+
+[FORMAT]
+max-line-length = 100
+
+[DESIGN]
+max-args = 12
+max-positional-arguments = 12
+max-attributes = 20
+max-locals = 20
+max-branches = 18
+max-statements = 70
+
+[BASIC]
+good-names = i,j,k,db,id,ts,ok,ui,tk,rt,ex
