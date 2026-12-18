@@ -216,7 +216,12 @@ class ConcurrencyAndScenarioTest(unittest.TestCase):
     def test_tkinter_desktop_app_smoke(self) -> None:
         """Instantiates desktop workbench cleanly across all tabs and offline toggle."""
         app = HotelApplication(self.tmp_dir / "gui_smoke.db", data_dir=self.tmp_dir)
-        root = tk.Tk()
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            app.close()
+            self.skipTest("Tkinter display unavailable in headless environment.")
+            return
         root.withdraw()
         try:
             seed_demo_data(app)

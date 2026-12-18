@@ -6,9 +6,10 @@ import sqlite3
 
 from hotel_booking.auth import AuthGateway, IdempotencyFilter, mask_phone
 from hotel_booking.exceptions import (
-    ConflictError,
+    HotelSystemError,
     InsufficientInventoryError,
     InvalidStateTransitionError,
+    PermissionDeniedError,
     ResourceNotFoundError,
     ValidationError,
 )
@@ -51,7 +52,8 @@ def fetch_order(conn: sqlite3.Connection, order_id: int) -> BookingOrder:
         (order_id,),
     ).fetchall()
     deadline = parse_dt(row["confirm_deadline"])
-    assert deadline is not None
+    if deadline is None:
+        raise HotelSystemError(f"Order {order_id} has invalid confirm_deadline.")
     return BookingOrder(
         id=int(row["id"]),
         order_no=str(row["order_no"]),
@@ -189,7 +191,7 @@ class BookingService:
                     fail_reason="Guest cannot access another guest's order.",
                     now=now,
                 )
-                raise ConflictError("Permission denied for target order.")
+                raise PermissionDeniedError("Permission denied for target order.")
             return
         self.auth.authorize(
             actor,
@@ -536,9 +538,11 @@ class BookingService:
         """Atomically reschedule or switch room type; rolls back cleanly if new dates lack stock."""
         stay_dates = self._validate_stay_dates(new_check_in, new_check_out)
         current_time = now or datetime.now()
+        with self.db.read_connection() as read_conn:
+            pre_order = fetch_order(read_conn, order_id)
+        self._authorize_order_actor(actor, pre_order, "MODIFY_ORDER", now=current_time)
         with self.db.write_transaction() as conn:
             order = fetch_order(conn, order_id)
-            self._authorize_order_actor(actor, order, "MODIFY_ORDER", now=current_time)
             if order.status not in (OrderStatus.PENDING, OrderStatus.CONFIRMED):
                 raise InvalidStateTransitionError(
                     order.status.value,
@@ -612,9 +616,11 @@ class BookingService:
     ) -> BookingOrder:
         """Cancel PENDING or CONFIRMED order, compute penalty, and restore all night rooms."""
         current_time = now or datetime.now()
+        with self.db.read_connection() as read_conn:
+            pre_order = fetch_order(read_conn, order_id)
+        self._authorize_order_actor(actor, pre_order, "CANCEL_ORDER", now=current_time)
         with self.db.write_transaction() as conn:
             order = fetch_order(conn, order_id)
-            self._authorize_order_actor(actor, order, "CANCEL_ORDER", now=current_time)
             if order.status == OrderStatus.CANCELLED:
                 return order
             if not order.can_transition_to(OrderStatus.CANCELLED):

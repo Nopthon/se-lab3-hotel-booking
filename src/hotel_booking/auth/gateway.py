@@ -9,6 +9,7 @@ import sqlite3
 from hotel_booking.exceptions import (
     AuthenticationError,
     ConflictError,
+    HotelSystemError,
     PermissionDeniedError,
     SessionExpiredError,
     ValidationError,
@@ -124,7 +125,8 @@ class AuthGateway:
             )
             user_id = int(cursor.lastrowid)
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-        assert row is not None
+        if row is None:
+            raise HotelSystemError("Failed to reload newly created user record.")
         return _row_to_user(row)
 
     def get_user(self, user_id: int) -> User | None:
@@ -163,7 +165,8 @@ class AuthGateway:
                 "SELECT * FROM users WHERE id = ?",
                 (int(row["id"]),),
             ).fetchone()
-        assert refreshed is not None
+        if refreshed is None:
+            raise AuthenticationError("User record disappeared during login.")
         return token, _row_to_user(refreshed)
 
     def authenticate(self, token: str, now: datetime | None = None) -> User:
@@ -171,6 +174,8 @@ class AuthGateway:
         if not token:
             raise AuthenticationError("Session token is required.")
         current_time = now or datetime.now()
+        expired = False
+        refreshed: sqlite3.Row | None = None
         with self.db.write_transaction() as conn:
             row = conn.execute(
                 "SELECT * FROM users WHERE active_token = ?",
@@ -186,16 +191,20 @@ class AuthGateway:
                         "UPDATE users SET active_token = NULL WHERE id = ?",
                         (int(row["id"]),),
                     )
-                    raise SessionExpiredError("Session timed out after 30 minutes of inactivity.")
-            conn.execute(
-                "UPDATE users SET last_active_at = ? WHERE id = ?",
-                (format_dt(current_time), int(row["id"])),
-            )
-            refreshed = conn.execute(
-                "SELECT * FROM users WHERE id = ?",
-                (int(row["id"]),),
-            ).fetchone()
-        assert refreshed is not None
+                    expired = True
+            if not expired:
+                conn.execute(
+                    "UPDATE users SET last_active_at = ? WHERE id = ?",
+                    (format_dt(current_time), int(row["id"])),
+                )
+                refreshed = conn.execute(
+                    "SELECT * FROM users WHERE id = ?",
+                    (int(row["id"]),),
+                ).fetchone()
+        if expired:
+            raise SessionExpiredError("Session timed out after 30 minutes of inactivity.")
+        if refreshed is None:
+            raise AuthenticationError("User record disappeared during authentication.")
         return _row_to_user(refreshed)
 
     def authorize(

@@ -274,7 +274,8 @@ class HotelApplication:  # pylint: disable=too-many-public-methods
         if self.offline_mode and store_id is not None:
             snapshot = self.get_offline_snapshot(store_id)
             orders = snapshot.get("orders", [])
-            assert isinstance(orders, list)
+            if not isinstance(orders, list):
+                return []
             return list(orders)
         actor = self._authenticate(token, now=now)
         return self.booking.list_orders(actor, store_id=store_id, status=status, keyword=keyword)

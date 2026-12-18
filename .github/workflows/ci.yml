@@ -1,0 +1,44 @@
+# 酒店预订系统持续集成工作流（GitHub Actions）
+name: Hotel Booking CI
+
+# 当向 main 分支推送代码或发起针对 main 分支的 Pull Request 时触发
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-lint-and-test:
+    # 使用 Ubuntu 最新环境运行构建、风格检查与全量测试
+    runs-on: ubuntu-latest
+
+    steps:
+      # 第一步：拉取仓库源码
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 第二步：配置 Python 3.12 环境
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # 第三步：安装 Tkinter 与虚拟显示环境（支持桌面端冒烟测试）及测试/检查依赖
+      - name: Install system and dev dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk xvfb
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" pytest-cov bandit
+
+      # 第四步：字节码编译检查与 Pylint 代码风格检查
+      - name: Compile check and Pylint
+        run: |
+          python -m compileall -q src tests
+          pylint --rcfile=.pylintrc src/hotel_booking
+
+      # 第五步：在虚拟显示环境下运行全部单元测试、集成测试与覆盖率统计
+      - name: Run unit and integration tests with pytest
+        run: |
+          xvfb-run -a pytest --cov=hotel_booking --cov-branch --cov-report=term-missing -v

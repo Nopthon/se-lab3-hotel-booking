@@ -7,7 +7,12 @@ from pathlib import Path
 import sqlite3
 
 from hotel_booking.auth import AuthGateway, mask_phone
-from hotel_booking.exceptions import PermissionDeniedError, ResourceNotFoundError, ValidationError
+from hotel_booking.exceptions import (
+    HotelSystemError,
+    PermissionDeniedError,
+    ResourceNotFoundError,
+    ValidationError,
+)
 from hotel_booking.models import (
     AuditLog,
     OrderStatus,
@@ -24,7 +29,8 @@ AUDIT_RETENTION_DAYS = 365
 def _row_to_audit_log(row: sqlite3.Row) -> AuditLog:
     """Map an audit_logs SQLite row into an AuditLog dataclass."""
     operated = parse_dt(row["operated_at"])
-    assert operated is not None
+    if operated is None:
+        raise HotelSystemError(f"Audit log {row['id']} has invalid operated_at timestamp.")
     return AuditLog(
         id=int(row["id"]),
         operator_id=int(row["operator_id"]) if row["operator_id"] is not None else None,
@@ -230,8 +236,11 @@ class ReportAuditService:
             no_show_params.append(store_id)
         no_show_rows = conn.execute(
             f"""
-            SELECT bo.room_qty, bo.unit_price_snapshot
+            SELECT bo.room_qty,
+                   COALESCE(ona.nightly_price_snapshot, bo.unit_price_snapshot) AS first_night_price
             FROM booking_orders bo
+            LEFT JOIN order_night_allocations ona
+                   ON ona.order_id = bo.id AND ona.biz_date = bo.check_in_date
             WHERE bo.status = ?
               AND bo.check_in_date >= ?
               AND bo.check_in_date <= ?
@@ -242,7 +251,7 @@ class ReportAuditService:
         for row in no_show_rows:
             qty = int(row["room_qty"])
             occupied_nights += qty
-            room_revenue += Decimal(str(row["unit_price_snapshot"])) * qty
+            room_revenue += Decimal(str(row["first_night_price"])) * qty
         return occupied_nights, room_revenue
 
     @staticmethod

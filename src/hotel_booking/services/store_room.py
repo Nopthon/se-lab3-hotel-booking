@@ -5,7 +5,12 @@ from decimal import Decimal
 import sqlite3
 
 from hotel_booking.auth import AuthGateway, mask_phone
-from hotel_booking.exceptions import ConflictError, ResourceNotFoundError, ValidationError
+from hotel_booking.exceptions import (
+    ConflictError,
+    HotelSystemError,
+    ResourceNotFoundError,
+    ValidationError,
+)
 from hotel_booking.models import (
     CancelRule,
     OrderStatus,
@@ -118,7 +123,8 @@ class StoreRoomService:
                 conn=conn,
             )
             row = conn.execute("SELECT * FROM stores WHERE id = ?", (store_id,)).fetchone()
-        assert row is not None
+        if row is None:
+            raise HotelSystemError(f"Failed to reload store {store_id}.")
         return _row_to_store(row)
 
     def list_stores(self, operating_only: bool = False) -> list[Store]:
@@ -188,7 +194,8 @@ class StoreRoomService:
                 conn=conn,
             )
             updated = conn.execute("SELECT * FROM stores WHERE id = ?", (store_id,)).fetchone()
-        assert updated is not None
+        if updated is None:
+            raise ResourceNotFoundError("Store", store_id)
         return _row_to_store(updated)
 
     def create_room_type(
@@ -261,7 +268,8 @@ class StoreRoomService:
                 conn=conn,
             )
             row = conn.execute("SELECT * FROM room_types WHERE id = ?", (rt_id,)).fetchone()
-        assert row is not None
+        if row is None:
+            raise HotelSystemError(f"Failed to reload room type {rt_id}.")
         return _row_to_room_type(row)
 
     @staticmethod
@@ -277,6 +285,19 @@ class StoreRoomService:
             raise ConflictError(f"Room type '{name}' already exists in store {store_id}.")
 
     @staticmethod
+    def compute_calendar_end_day(start_day: date, calendar_days: int) -> date:
+        """Compute exclusive calendar end date with date.max overflow guard (CWE-190)."""
+        if calendar_days < 0:
+            raise ValidationError("calendar_days cannot be negative.", field="calendar_days")
+        target_ordinal = start_day.toordinal() + calendar_days
+        if target_ordinal > date.max.toordinal():
+            raise ValidationError(
+                "Calendar range exceeds maximum supported date (9999-12-31).",
+                field="calendar_days",
+            )
+        return date.fromordinal(target_ordinal)
+
+    @staticmethod
     def _seed_room_calendar(
         conn: sqlite3.Connection,
         room_type_id: int,
@@ -288,7 +309,7 @@ class StoreRoomService:
         """Materialize initial daily_inventories calendar rows for a new room type."""
         if calendar_days <= 0:
             return
-        end_day = date.fromordinal(start_day.toordinal() + calendar_days)
+        end_day = StoreRoomService.compute_calendar_end_day(start_day, calendar_days)
         for day in iter_dates(start_day, end_day):
             conn.execute(
                 """
@@ -345,7 +366,8 @@ class StoreRoomService:
                 "SELECT * FROM room_types WHERE id = ?",
                 (room_type_id,),
             ).fetchone()
-        assert updated is not None
+        if updated is None:
+            raise ResourceNotFoundError("RoomType", room_type_id)
         return _row_to_room_type(updated)
 
     def deactivate_room_type(
@@ -410,7 +432,8 @@ class StoreRoomService:
                 "SELECT * FROM room_types WHERE id = ?",
                 (room_type_id,),
             ).fetchone()
-        assert updated is not None
+        if updated is None:
+            raise ResourceNotFoundError("RoomType", room_type_id)
         return _row_to_room_type(updated)
 
     def list_room_types(self, store_id: int, active_only: bool = True) -> list[RoomType]:

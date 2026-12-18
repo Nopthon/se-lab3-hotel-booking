@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from hotel_booking.exceptions import InsufficientInventoryError, ValidationError
 from hotel_booking.models.enums import (
@@ -14,11 +14,21 @@ from hotel_booking.models.enums import (
 )
 
 MONEY_PRECISION = Decimal("0.01")
+MAX_MONEY_AMOUNT = Decimal("1000000000000.00")
 
 
 def quantize_money(value: Decimal | str | int | float) -> Decimal:
     """Normalize numeric input to two-decimal Decimal currency precision."""
-    return Decimal(str(value)).quantize(MONEY_PRECISION, rounding=ROUND_HALF_UP)
+    try:
+        dec = Decimal(str(value))
+    except (InvalidOperation, ValueError) as exc:
+        raise ValidationError(f"Invalid monetary amount: {value!r}.", field="amount") from exc
+    if not dec.is_finite() or abs(dec) > MAX_MONEY_AMOUNT:
+        raise ValidationError(f"Monetary amount out of range: {value!r}.", field="amount")
+    try:
+        return dec.quantize(MONEY_PRECISION, rounding=ROUND_HALF_UP)
+    except InvalidOperation as exc:
+        raise ValidationError(f"Invalid monetary precision: {value!r}.", field="amount") from exc
 
 
 @dataclass(slots=True)

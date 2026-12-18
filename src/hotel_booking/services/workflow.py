@@ -1,7 +1,7 @@
 """Order fulfillment workflow, timeout cancellation scheduler, and notifications."""
 
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 import sqlite3
 
 from hotel_booking.auth import AuthGateway
@@ -376,6 +376,16 @@ class OrderWorkflowService:
             )
             return fetch_order(conn, order_id)
 
+    @staticmethod
+    def compute_no_show_unlock_time(check_in_date: date) -> datetime:
+        """Compute next-day 00:00 unlock time with date.max overflow guard (CWE-190)."""
+        if check_in_date >= date.max:
+            raise ValidationError(
+                "check_in_date is at maximum supported date; cannot compute next day.",
+                field="check_in_date",
+            )
+        return datetime.combine(check_in_date + timedelta(days=1), time.min)
+
     def mark_no_show(
         self,
         actor: User,
@@ -403,10 +413,7 @@ class OrderWorkflowService:
                     OrderStatus.NO_SHOW.value,
                     "Only CONFIRMED orders can be marked NO_SHOW.",
                 )
-            no_show_unlock_time = datetime.combine(
-                order.check_in_date + timedelta(days=1),
-                time.min,
-            )
+            no_show_unlock_time = self.compute_no_show_unlock_time(order.check_in_date)
             if current_time < no_show_unlock_time:
                 raise ValidationError(
                     f"NO_SHOW can only be marked after {no_show_unlock_time.isoformat()}.",

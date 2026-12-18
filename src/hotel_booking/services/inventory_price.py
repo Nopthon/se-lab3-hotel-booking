@@ -5,7 +5,12 @@ from decimal import Decimal
 import sqlite3
 
 from hotel_booking.auth import AuthGateway, mask_phone
-from hotel_booking.exceptions import ConflictError, ResourceNotFoundError, ValidationError
+from hotel_booking.exceptions import (
+    ConflictError,
+    HotelSystemError,
+    ResourceNotFoundError,
+    ValidationError,
+)
 from hotel_booking.models import (
     ApprovalStatus,
     DailyInventory,
@@ -193,7 +198,8 @@ class InventoryPriceService:
                 "SELECT * FROM daily_inventories WHERE id = ?",
                 (inv.id,),
             ).fetchone()
-        assert updated is not None
+        if updated is None:
+            raise ResourceNotFoundError("DailyInventory", inv.id)
         return _row_to_inventory(updated)
 
     def _create_price_approval(
@@ -244,7 +250,8 @@ class InventoryPriceService:
             "SELECT * FROM price_approvals WHERE id = ?",
             (approval_id,),
         ).fetchone()
-        assert app_row is not None
+        if app_row is None:
+            raise HotelSystemError(f"Failed to reload price approval {approval_id}.")
         return _row_to_approval(app_row)
 
     def batch_update_rate(
@@ -375,7 +382,8 @@ class InventoryPriceService:
                 "SELECT * FROM price_approvals WHERE id = ?",
                 (approval_id,),
             ).fetchone()
-        assert updated is not None
+        if updated is None:
+            raise ResourceNotFoundError("PriceApproval", approval_id)
         return _row_to_approval(updated)
 
     def list_price_approvals(self, status: ApprovalStatus | None = None) -> list[PriceApproval]:
@@ -475,7 +483,8 @@ class InventoryPriceService:
                     "SELECT * FROM ota_todos WHERE id = ?",
                     (int(cursor.lastrowid),),
                 ).fetchone()
-                assert todo_row is not None
+                if todo_row is None:
+                    raise HotelSystemError("Failed to reload newly created OTA todo.")
                 todo = _row_to_ota_todo(todo_row)
 
             self.audit.write_log(
@@ -541,7 +550,8 @@ class InventoryPriceService:
                 "SELECT * FROM daily_inventories WHERE id = ?",
                 (inv.id,),
             ).fetchone()
-        assert updated is not None
+        if updated is None:
+            raise ResourceNotFoundError("DailyInventory", inv.id)
         return _row_to_inventory(updated)
 
     def list_ota_todos(
@@ -606,5 +616,6 @@ class InventoryPriceService:
                 conn=conn,
             )
             updated = conn.execute("SELECT * FROM ota_todos WHERE id = ?", (todo_id,)).fetchone()
-        assert updated is not None
+        if updated is None:
+            raise ResourceNotFoundError("OtaTodo", todo_id)
         return _row_to_ota_todo(updated)
